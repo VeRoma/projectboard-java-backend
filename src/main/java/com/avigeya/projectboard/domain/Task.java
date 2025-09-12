@@ -31,6 +31,15 @@ public class Task {
     // --- СВЯЗИ С ДРУГИМИ СУЩНОСТЯМИ ---
 
     @ManyToOne
+    @JoinColumn(name = "status_id") // Указываем, какой столбец используется для связи
+    private Status status;
+
+    @ManyToOne
+    @JoinColumn(name = "stage_id")
+    private Stage stage;
+
+
+    @ManyToOne
     @JoinColumn(name = "project_id", nullable = false)
     private Project project;
 

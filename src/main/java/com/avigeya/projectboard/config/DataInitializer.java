@@ -1,11 +1,7 @@
 package com.avigeya.projectboard.config;
 
-import com.avigeya.projectboard.domain.Project;
-import com.avigeya.projectboard.domain.Task;
-import com.avigeya.projectboard.domain.User;
-import com.avigeya.projectboard.repository.ProjectRepository;
-import com.avigeya.projectboard.repository.TaskRepository;
-import com.avigeya.projectboard.repository.UserRepository;
+import com.avigeya.projectboard.domain.*;
+import com.avigeya.projectboard.repository.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Component;
@@ -15,29 +11,37 @@ import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
-import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.Map;
 
 @Component
 public class DataInitializer implements CommandLineRunner {
 
-    // --- НОВИНКА: Карты для хранения связей ---
-    // Ключ - старый ID из CSV, Значение - новый сохраненный объект
+    // Карты для сопоставления старых ID из CSV с новыми объектами из БД
     private final Map<Long, User> userMap = new HashMap<>();
     private final Map<Long, Project> projectMap = new HashMap<>();
+    private final Map<Long, Status> statusMap = new HashMap<>();
+    private final Map<Long, Stage> stageMap = new HashMap<>();
+    private final Map<Long, Task> taskMap = new HashMap<>();
 
-
+    // Все необходимые репозитории
     private final UserRepository userRepository;
     private final ProjectRepository projectRepository;
     private final TaskRepository taskRepository;
+    private final StatusRepository statusRepository;
+    private final StageRepository stageRepository;
+    private final ProjectMemberRepository projectMemberRepository;
+    private final TaskMemberRepository taskMemberRepository;
 
     @Autowired
-    public DataInitializer(UserRepository userRepository, ProjectRepository projectRepository, TaskRepository taskRepository) {
-        this.userRepository = userRepository;
-        this.projectRepository = projectRepository;
-        this.taskRepository = taskRepository;
+    public DataInitializer(UserRepository u, ProjectRepository p, TaskRepository t, StatusRepository s, StageRepository st, ProjectMemberRepository pm, TaskMemberRepository tm) {
+        this.userRepository = u;
+        this.projectRepository = p;
+        this.taskRepository = t;
+        this.statusRepository = s;
+        this.stageRepository = st;
+        this.projectMemberRepository = pm;
+        this.taskMemberRepository = tm;
     }
 
     @Override
@@ -50,9 +54,14 @@ public class DataInitializer implements CommandLineRunner {
 
         System.out.println("Начата загрузка реальных данных из CSV...");
 
+        // Правильный порядок загрузки для соблюдения зависимостей
         loadUsers();
         loadProjects();
-        loadTasks(); // <-- Теперь мы вызываем загрузку задач!
+        loadStatuses();
+        loadStages();
+        loadTasks(); // Сначала задачи
+        loadProjectMembers(); // Потом участники проектов
+        loadTaskMembers(); // В самом конце - участники задач
 
         System.out.println("Загрузка всех данных успешно завершена!");
     }
@@ -60,13 +69,10 @@ public class DataInitializer implements CommandLineRunner {
     private void loadUsers() throws Exception {
         try (InputStream is = getClass().getClassLoader().getResourceAsStream("AvigeyaProjectDataBase - Users.csv");
              BufferedReader reader = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
-
             String line;
             reader.readLine();
-
             while ((line = reader.readLine()) != null) {
                 String[] columns = line.split(",");
-
                 if (columns.length > 4) {
                     User user = new User();
                     user.setName(columns[1]);
@@ -74,10 +80,9 @@ public class DataInitializer implements CommandLineRunner {
                     if (columns.length > 5) {
                         user.setDescription(columns[5]);
                     }
-
-                    User savedUser = userRepository.save(user); // Сохраняем и получаем объект с новым ID
-                    long oldId = Long.parseLong(columns[0]);   // Читаем старый ID
-                    userMap.put(oldId, savedUser);              // Сохраняем в карту
+                    User savedUser = userRepository.save(user);
+                    long oldId = Long.parseLong(columns[0]);
+                    userMap.put(oldId, savedUser);
                 }
             }
         }
@@ -86,10 +91,8 @@ public class DataInitializer implements CommandLineRunner {
     private void loadProjects() throws Exception {
         try (InputStream is = getClass().getClassLoader().getResourceAsStream("AvigeyaProjectDataBase - Projects.csv");
              BufferedReader reader = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
-
             String line;
             reader.readLine();
-
             while ((line = reader.readLine()) != null) {
                 String[] columns = line.split(",");
                 if (columns.length > 1) {
@@ -98,7 +101,6 @@ public class DataInitializer implements CommandLineRunner {
                     if (columns.length > 2) {
                         project.setDescription(columns[2]);
                     }
-
                     Project savedProject = projectRepository.save(project);
                     long oldId = Long.parseLong(columns[0]);
                     projectMap.put(oldId, savedProject);
@@ -107,53 +109,128 @@ public class DataInitializer implements CommandLineRunner {
         }
     }
 
-    // --- НОВЫЙ МЕТОД ДЛЯ ЗАГРУЗКИ ЗАДАЧ ---
-    private void loadTasks() throws Exception {
-        // Даты, которые мы будем подставлять для всех задач
-        LocalDate defaultStartDate = LocalDate.of(2025, 8, 15);
-        LocalDate defaultFinishDate = LocalDate.of(2025, 8, 31);
+    private void loadStatuses() throws Exception {
+        try (InputStream is = getClass().getClassLoader().getResourceAsStream("AvigeyaProjectDataBase - Statuses.csv");
+             BufferedReader reader = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
+            String line;
+            reader.readLine();
+            while ((line = reader.readLine()) != null) {
+                String[] columns = line.split(",");
+                if (columns.length > 1) {
+                    Status status = new Status();
+                    status.setName(columns[1]);
 
+                    Status savedStatus = statusRepository.save(status);
+                    long oldId = Long.parseLong(columns[0]);
+                    statusMap.put(oldId, savedStatus);
+                }
+            }
+        }
+    }
+
+    private void loadStages() throws Exception {
+        try (InputStream is = getClass().getClassLoader().getResourceAsStream("AvigeyaProjectDataBase - Stages.csv");
+             BufferedReader reader = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
+            String line;
+            reader.readLine();
+            while ((line = reader.readLine()) != null) {
+                String[] columns = line.split(",");
+                if (columns.length > 1) {
+                    Stage stage = new Stage();
+                    stage.setName(columns[1]);
+
+                    Stage savedStage = stageRepository.save(stage);
+                    long oldId = Long.parseLong(columns[0]);
+                    stageMap.put(oldId, savedStage);
+                }
+            }
+        }
+    }
+
+    private void loadTasks() throws Exception {
+        int lineNumber = 1;
         try (InputStream is = getClass().getClassLoader().getResourceAsStream("AvigeyaProjectDataBase - Tasks.csv");
              BufferedReader reader = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
 
             String line;
-            reader.readLine(); // Пропускаем заголовки
+            reader.readLine();
 
             while ((line = reader.readLine()) != null) {
+                lineNumber++;
                 String[] columns = line.split(",");
-                if (columns.length < 8) continue; // Упростили проверку, т.к. даты не читаем
+                if (columns.length < 8) continue;
 
-                Task task = new Task();
-                task.setName(columns[1]);
+                try {
+                    Task task = new Task();
+                    task.setName(columns[1]);
 
-                // Устанавливаем связи, находя объекты в наших картах
-                if (!columns[3].isEmpty()) {
-                    long projectId = Long.parseLong(columns[3]);
-                    task.setProject(projectMap.get(projectId));
+                    if (!columns[2].isEmpty()) task.setStage(stageMap.get(Long.parseLong(columns[2])));
+                    if (!columns[3].isEmpty()) task.setProject(projectMap.get(Long.parseLong(columns[3])));
+                    if (!columns[4].isEmpty()) task.setCurator(userMap.get(Long.parseLong(columns[4])));
+                    if (!columns[5].isEmpty()) task.setStatus(statusMap.get(Long.parseLong(columns[5])));
+                    if (!columns[7].isEmpty()) task.setAuthor(userMap.get(Long.parseLong(columns[7])));
+                    if (!columns[6].isEmpty()) task.setPriority(Integer.parseInt(columns[6]));
+
+                    if (task.getProject() != null && task.getCurator() != null && task.getAuthor() != null) {
+                        // --- ВОТ КЛЮЧЕВОЕ ИСПРАВЛЕНИЕ ---
+                        Task savedTask = taskRepository.save(task); // Сначала сохраняем
+                        long oldId = Long.parseLong(columns[0]);
+                        taskMap.put(oldId, savedTask); // Потом кладём в карту сохранённый объект с новым ID
+                    } else {
+                        System.out.println("ПРЕДУПРЕЖДЕНИЕ: Пропущена задача '" + task.getName() + "' (строка " + lineNumber + ") из-за ненайденной связи.");
+                    }
+
+                } catch (NumberFormatException e) {
+                    System.out.println("ОШИБКА: Не удалось прочитать число в строке " + lineNumber + " в Tasks.csv. Строка пропущена.");
                 }
-                if (!columns[4].isEmpty()) {
-                    long curatorId = Long.parseLong(columns[4]);
-                    task.setCurator(userMap.get(curatorId));
-                }
-                if (!columns[7].isEmpty()) {
-                    long authorId = Long.parseLong(columns[7]);
-                    task.setAuthor(userMap.get(authorId));
-                }
+            }
+        }
+    }
 
-                // Устанавливаем остальные поля
-                if (!columns[6].isEmpty()) {
-                    task.setPriority(Integer.parseInt(columns[6]));
+    private void loadProjectMembers() throws Exception {
+        try (InputStream is = getClass().getClassLoader().getResourceAsStream("AvigeyaProjectDataBase - ProjectMembers.csv");
+             BufferedReader reader = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
+            String line;
+            reader.readLine();
+            while ((line = reader.readLine()) != null) {
+                String[] columns = line.split(",");
+                if (columns.length > 2 && !columns[1].isEmpty() && !columns[2].isEmpty()) {
+                    try {
+                        ProjectMember member = new ProjectMember();
+                        member.setProject(projectMap.get(Long.parseLong(columns[1])));
+                        member.setUser(userMap.get(Long.parseLong(columns[2])));
+
+                        if (member.getProject() != null && member.getUser() != null) {
+                            projectMemberRepository.save(member);
+                        }
+                    } catch (NumberFormatException e) { /* пропускаем */ }
                 }
+            }
+        }
+    }
 
-                // --- Устанавливаем наши даты по умолчанию ---
-                task.setStartDate(defaultStartDate);
-                task.setFinishDate(defaultFinishDate);
+    private void loadTaskMembers() throws Exception {
+        try (InputStream is = getClass().getClassLoader().getResourceAsStream("AvigeyaProjectDataBase - TaskMembers.csv");
+             BufferedReader reader = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
+            String line;
+            reader.readLine();
+            while ((line = reader.readLine()) != null) {
+                String[] columns = line.split(",");
+                if (columns.length > 2 && !columns[1].isEmpty() && !columns[2].isEmpty()) {
+                    try {
+                        long taskId = Long.parseLong(columns[1]);
+                        long userId = Long.parseLong(columns[2]);
 
-                // Проверяем, что все нужные связи установились, чтобы избежать ошибок
-                if (task.getProject() != null && task.getCurator() != null && task.getAuthor() != null) {
-                    taskRepository.save(task);
-                } else {
-                    System.out.println("Пропущена задача из-за отсутствия связи: " + task.getName());
+                        Task task = taskMap.get(taskId);
+                        User user = userMap.get(userId);
+
+                        if (task != null && user != null) {
+                            TaskMember member = new TaskMember();
+                            member.setTask(task);
+                            member.setUser(user);
+                            taskMemberRepository.save(member);
+                        }
+                    } catch (NumberFormatException e) { /* пропускаем */ }
                 }
             }
         }
